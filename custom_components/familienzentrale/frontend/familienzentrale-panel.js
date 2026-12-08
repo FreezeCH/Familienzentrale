@@ -8,7 +8,7 @@
  */
 (function () {
   "use strict";
-  var PANEL_VERSION = "0.8.0"; // muss zu const.py VERSION passen
+  var PANEL_VERSION = "0.8.1"; // muss zu const.py VERSION passen
 
   // ---------- Hilfsfunktionen ----------
   var pad = function (n) { return String(n).padStart(2, "0"); };
@@ -575,7 +575,8 @@ display:block;height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI
 :host([data-stil=wand]) .chk{background:rgba(255,255,255,.08)}\
 :host([data-stil=wand]) .rail button.back{color:var(--ink);background:rgba(255,255,255,.08)}\
 .rahmen{position:relative;height:100%;min-height:200px;background:#000;overflow:hidden;border-radius:18px;cursor:pointer}\
-:host([data-vollbild]) .rahmen{border-radius:0;height:100vh}\
+:host([data-vollbild]){position:fixed;left:0;top:0;right:0;bottom:0;z-index:9999}\
+:host([data-vollbild]) .rahmen{border-radius:0;height:100%}\
 .rahmen .img{position:absolute;left:0;top:0;right:0;bottom:0;background:#000 center/contain no-repeat;opacity:0;transition:opacity 1.5s}\
 :host([data-anpassen=cover]) .rahmen .img{background-size:cover}\
 .rahmen .dim{position:absolute;left:0;top:0;right:0;bottom:0;background:#000;opacity:var(--fz-dim,0);pointer-events:none}\
@@ -1761,18 +1762,49 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mu
       super.connectedCallback();
       if (this._cfg && this._cfg.ruhebild) this._idleStart();
     }
-    disconnectedCallback() { super.disconnectedCallback(); this._idleStop(); }
+    // Beim Wechsel auf eine andere Seite desselben Dashboards läuft das Ruhebild weiter;
+    // es gibt immer nur einen Wächter (der zuletzt eingehängte gewinnt).
+    disconnectedCallback() { super.disconnectedCallback(); }
     // Ruhebild: nach einigen Minuten ohne Bedienung Fotos über das ganze Dashboard (nicht in der Nachtruhe)
     _idleStart() {
+      var alt = window.__fzRuheWaechter;
+      if (alt && alt !== this) alt._idleStop(true);
+      window.__fzRuheWaechter = this;
       if (!this._idleEv) {
-        this._idleEv = () => this._idleKick();
+        this._idleEv = () => { this._idleKick(); this._aktivMelden(); };
         ["pointerdown", "touchstart", "keydown", "wheel"].forEach((n) => window.addEventListener(n, this._idleEv, { capture: true, passive: true }));
       }
       this._idleKick();
     }
-    _idleStop() {
+    _idleStop(offenLassen) {
       if (this._idleEv) ["pointerdown", "touchstart", "keydown", "wheel"].forEach((n) => window.removeEventListener(n, this._idleEv, { capture: true }));
-      this._idleEv = null; clearTimeout(this._idleT); this._closeShow();
+      this._idleEv = null; clearTimeout(this._idleT);
+      if (!offenLassen) this._closeShow();
+      if (window.__fzRuheWaechter === this) window.__fzRuheWaechter = null;
+    }
+    // Liegt die aktuelle Seite im selben Dashboard wie das Ziel der Karte (z. B. /wand-ipad/...)?
+    _imDashboard() {
+      var z = String((this._cfg || {}).ziel || "").split("/").filter(Boolean)[0];
+      if (!z) return this.isConnected;
+      var p = location.pathname;
+      return p === "/" + z || p.indexOf("/" + z + "/") === 0;
+    }
+    // Bedienung melden (z. B. für eine Sperre „ab letzter Berührung“):
+    //   aktiv_timer: timer.x    wird bei Berührung neu gestartet (höchstens alle 15 s)
+    //   aktiv_pfad: /wand-ipad/geraete   nur auf Seiten, deren Pfad so beginnt
+    //   aktiv_wenn: input_boolean.y      nur solange diese Entität „on“ ist
+    _aktivMelden() {
+      var c = this._cfg || {};
+      if (!c.aktiv_timer) return;
+      if (c.aktiv_pfad && location.pathname.indexOf(c.aktiv_pfad) !== 0) return;
+      var jetzt = Date.now();
+      if (this._aktivZuletzt && jetzt - this._aktivZuletzt < 15000) return;
+      var ha = document.querySelector("home-assistant");
+      var h = (ha && ha.hass) || this._hass;
+      if (!h || !h.callService) return;
+      if (c.aktiv_wenn) { var st = h.states && h.states[c.aktiv_wenn]; if (!st || st.state !== "on") return; }
+      this._aktivZuletzt = jetzt;
+      h.callService("timer", "start", { entity_id: c.aktiv_timer });
     }
     _idleKick() {
       clearTimeout(this._idleT);
@@ -1781,12 +1813,14 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mu
       this._idleT = setTimeout(() => this._openShow(), min * 60000);
     }
     _openShow() {
-      if (this._show || !this.isConnected) return;
+      if (window.__fzRuheWaechter !== this) return;
+      if (this._show && this._show.isConnected) return;
+      if (!this._imDashboard()) { this._idleKick(); return; } // anderes Dashboard offen: später nochmals prüfen
       if (document.querySelector("familienzentrale-rahmen-card[data-fz-ruhe]")) return; // es läuft schon eine
       if (this.state && this._isNight()) { this._idleKick(); return; }
       var el = document.createElement("familienzentrale-rahmen-card");
       el.setAttribute("data-fz-ruhe", "");
-      el.setConfig({ vollbild: true, abdunkeln: this._cfg.ruhebild_abdunkeln || 0, anpassen: this._cfg.anpassen || "contain" });
+      el.setConfig({ vollbild: true, abdunkeln: this._cfg.ruhebild_abdunkeln || 0, anpassen: this._cfg.anpassen || "cover" });
       el.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:9999";
       el._onTap = () => { this._closeShow(); this._idleKick(); };
       el.title = "Antippen zum Schliessen";

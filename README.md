@@ -74,11 +74,16 @@ type: custom:familienzentrale-heute-card
 stil: wand
 ziel: /mein-dashboard/familie    # Seite mit der ganzen Familienzentrale
 ruhebild: true             # optional: Fotos über das ganze Dashboard, wenn niemand bedient
+                           #   (läuft auf allen Seiten unter dem ersten Teil von „ziel“, z. B. /mein-dashboard/…)
+aktiv_timer: timer.sperre  # optional (nur mit ruhebild): Berührung startet diesen Timer neu, höchstens alle 15 s
+aktiv_pfad: /mein-dashboard/geraete   # optional: nur auf Seiten, deren Pfad so beginnt
+aktiv_wenn: input_boolean.entsperrt   # optional: nur solange diese Entität „on“ ist
 
 # Bilderrahmen: Fotos mit Uhr (z. B. als Nachtansicht)
 type: custom:familienzentrale-rahmen-card
 abdunkeln: 0.4             # dunkler Schleier 0 – 0.9
-anpassen: contain          # contain = ganzes Foto, cover = Fläche füllen
+anpassen: contain          # contain = ganzes Foto, cover = Fläche füllen (Ruhebild der Heute-Karte: cover)
+vollbild: true             # optional: über den ganzen Bildschirm
 timer: timer.mein_timer    # optional: Antippen startet diesen Timer
 ```
 
